@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {createDemoTelemetry} from '../assets/3d/telemetry-demo.js';
+let now=1000;const nodes=new Map([['r-1',{id:'r-1',type:'tank',tankIndex:1,fill:91}],['r-2',{id:'r-2',type:'tank',tankIndex:2,fill:20}],['p',{id:'p',type:'pump'}]]);
+const m=createDemoTelemetry(nodes,()=>now);
+assert.equal(m.read('r-1').source,'simulation');assert.equal(m.read('r-1').temperatures.length,8);
+assert.throws(()=>m.read('p'));assert.throws(()=>m.setLevel('r-1',101));
+m.start('r-1','fill');assert.throws(()=>m.start('r-2','water'));
+now+=6000;assert.equal(m.tick().levelPct,95.5);assert.equal(m.tick(),null);
+now+=6000;assert.equal(m.tick().levelPct,100);assert.equal(m.active(),null);
+const before=m.read('r-1');now+=5000;m.start('r-1','offline');assert.equal(m.read('r-1').sampleAt,before.sampleAt);assert.equal(m.read('r-1').quality,'stale');assert.equal(m.tick(),null);assert.throws(()=>m.start('r-1','fill'));
+assert.equal(m.reset('r-1').levelPct,91);
+m.start('r-2','water');now+=12000;assert.equal(m.tick().waterMm,74);assert.equal(m.read('r-1').levelPct,91);
+m.start('r-2','temperature');now+=12000;assert.equal(m.tick().temperatureC,30.7);
+const a=m.read('r-2');a.temperatures[0]=999;assert.notEqual(m.read('r-2').temperatures[0],999);
+for(let i=0;i<70;i++)m.setLevel('r-2',i);assert.equal(m.history('r-2').length,60);assert.equal(m.events().length,60);assert.equal(nodes.get('r-2').fill,20);
+m.start('r-2','fill');m.stop();assert.equal(m.tick(),null);
+console.log('BNT telemetry: isolation, bounds, ramp, stale data, history, reset and no registry mutation passed');

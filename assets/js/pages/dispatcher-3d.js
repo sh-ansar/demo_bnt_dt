@@ -1,10 +1,58 @@
 import {createHierarchy,ancestors,descendants} from '/assets/3d/hierarchy.js';
 import {tankDescriptors} from '/assets/3d/layout.js';
+import {createDemoTelemetry} from '/assets/3d/telemetry-demo.js?v=1';
 const $=s=>document.querySelector(s), viewport=$('#dt-viewport');
 const labels={building:'Здание',terminal:'Терминал',zone:'Зона',tank:'Резервуар',pump:'Насос',valve:'Клапан',sensor:'Датчик',motor:'Электродвигатель',coupling:'Муфта',cabinet:'Шкаф управления',equipment:'Оборудование'};
 const icons={building:'ЗД',zone:'ЗОНА',tank:'РВС',pump:'Н',valve:'К',sensor:'КИП',motor:'М',coupling:'МФ',cabinet:'ШУ',equipment:'ОБ'};
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let scene,themeObserver,nodes=createHierarchy(tankDescriptors,window.BNT_DATA.assets),current='terminal',riskOnly=false;
+const telemetry=createDemoTelemetry(nodes);
+let industrialOpen=false,selectedSensor='all',telemetryTimer=null;
+const sensorNames={all:'Общий вид',level:'Уровнемер',temperature:'Температурный профиль',water:'Датчик подтоварной воды'};
+function sampleTime(reading){return new Date(reading.sampleAt).toLocaleTimeString('ru-RU',{hour12:false});}
+function telemetrySummary(id){
+ const r=telemetry.read(id);
+ return `<div class="dt3-industrial-summary"><div class="dt3-industrial-head"><strong class="typography-label-smallest">Мониторинг резервуара</strong>${statusPill('Симуляция','purple')}</div>
+ ${metrics([['Уровень',r.levelPct+'%'],['Температура',r.temperatureC+' °C'],['Вода',r.waterMm+' мм']])}
+ <div class="typography-body-smallest dt3-industrial-note">Данные демонстрационные · <span data-dt-sample-time>${escape(sampleTime(r))}</span> · <span data-dt-quality>${r.quality==='stale'?'Нет связи · последнее измерение':'Модельные измерения'}</span></div>
+ <button type="button" class="button-smallest-secondary-radius typography-button-smallest" data-dt-industrial="toggle" aria-expanded="${industrialOpen}">${industrialOpen?'Свернуть мониторинг':'Датчики и сценарии'}</button></div>`;
+}
+function telemetryDetail(id){
+ const r=telemetry.read(id),suffix=String(nodes.get(id).tankIndex).padStart(2,'0'),active=telemetry.active();
+ const entries=[['all','Общий вид'],['level','LT-'+suffix+' · Уровнемер'],['temperature','TT-'+suffix+' · Температура'],['water','WT-'+suffix+' · Подтоварная вода']];
+ const fields=entries.map(([key,name])=>`<button type="button" class="button-smallest-secondary-radius typography-button-smallest" data-dt-sensor="${key}" aria-pressed="${selectedSensor===key}">${escape(name)}</button>`).join('');
+ const temperature=r.temperatures.map((v,i)=>`<tr><td>TT-${escape(suffix)}.${i+1}</td><td>${escape(v+' °C')}</td></tr>`).join('');
+ const history=telemetry.history(id).slice(-6).reverse().map(h=>`<tr><td>${escape(sampleTime(h))}</td><td>${escape(h.levelPct+'%')}</td><td>${escape(h.temperatureC+' °C')}</td><td>${escape(h.waterMm+' мм')}</td></tr>`).join('');
+ const eventRows=telemetry.events().filter(e=>e.id===id).slice(-4).reverse().map(e=>`<div class="typography-body-smallest">${escape(new Date(e.at).toLocaleTimeString('ru-RU'))} · ${escape(e.message)}</div>`).join('');
+ return `<section class="dt3-industrial-detail" aria-label="Демонстрационная телеметрия"><div class="dt3-industrial-head"><strong class="typography-label-smallest">Датчики · демонстрация</strong>${statusPill(r.quality==='stale'?'Нет связи':'Симуляция',r.quality==='stale'?'orange':'purple')}</div>
+ <div class="dt3-industrial-actions">${fields}</div>
+ <div class="dt3-industrial-note typography-body-smallest">Выбран: ${escape(sensorNames[selectedSensor])}. Слой воды в 3D показан схематично. Объект и датчики не подключены к оборудованию.</div>
+ ${selectedSensor==='temperature'||selectedSensor==='all'?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Точка</th><th>Температура</th></tr></thead><tbody>${temperature}</tbody></table></div>`:''}
+ <strong class="typography-label-smallest">Сценарии · только демо</strong>
+ <div class="dt3-industrial-actions">${[['fill','Наполнение'],['water','Рост воды'],['temperature','Рост температуры'],['offline','Потеря связи'],['stop','Стоп'],['reset','Сброс']].map(([key,title])=>`<button type="button" class="button-smallest-secondary-radius typography-button-smallest" data-dt-scenario="${key}" ${['fill','water','temperature','offline'].includes(key)&&(active||r.quality==='stale')?'disabled':''}>${title}</button>`).join('')}</div>
+ <span class="typography-body-smallest" data-dt-scenario-note>${active?'Выполняется: '+escape(nodes.get(active.id)?.name):'Сценарий не выполняется'}</span>
+ <strong class="typography-label-smallest">Последние измерения</strong>
+ <div class="table-wrap"><table class="data-table"><thead><tr><th>Время</th><th>Уровень</th><th>Темп.</th><th>Вода</th></tr></thead><tbody>${history}</tbody></table></div>
+ <strong class="typography-label-smallest">События</strong>${eventRows||'<span class="typography-body-smallest">Нет событий</span>'}</section>`;
+}
+function syncReading(reading){
+ if(!reading)return;
+ const node=nodes.get(reading.id);if(!node)return;
+ node.fill=reading.levelPct;
+ scene?.setFill(reading.id,reading.levelPct);
+ if(current===reading.id){
+  scene?.showTankDetail(reading.id,reading,selectedSensor);
+  const scroll=drawerBody.scrollTop;render();drawerBody.scrollTop=scroll;
+ }
+}
+function runScenario(kind){
+ if(!telemetry.has(current))return;
+ try{
+  if(kind==='stop'){telemetry.stop();render();}
+  else if(kind==='reset')syncReading(telemetry.reset(current));
+  else syncReading(telemetry.start(current,kind));
+ }catch(e){const note=document.querySelector('[data-dt-scenario-note]');if(note)note.textContent=e.message;}
+}
 const currentSiteTheme=()=>document.documentElement.dataset.theme||document.body.dataset.theme||'light';
 function syncSceneTheme(){scene?.setTheme(currentSiteTheme()==='dark'?'dark':'light');}
 const searchMount=$('#dt-search-mount');
@@ -101,6 +149,7 @@ function render(){
  else if(node.type==='zone'){const all=descendants(nodes,node.id);summary+=metrics([['Резервуары',all.filter(n=>n.type==='tank').length],['Объекты с риском',all.filter(isRisk).length]]);}
  else if(node.type==='building'){summary+=metrics([['Высота · оценка',node.estimatedHeight+' м']]);}
  else if(node.type==='tank'){summary+=`${pillRow([productPill(node.product)])}<div class="range-line" style="--scenario-progress:${node.fill}%"><label for="dt-fill"><span>Наполнение · демо</span><b id="dt-fill-value">${node.fill}%</b></label><div class="scenario-range"><span class="scenario-range__track" aria-hidden="true"><span class="scenario-range__line"></span></span><input id="dt-fill" type="range" min="0" max="100" value="${node.fill}" aria-label="Демонстрационное наполнение резервуара"></div></div>`;}
+ if(node.type==='tank')summary+=telemetrySummary(node.id);
  if(asset?.recommendation)summary+=`<div class="decision-note">${escape(asset.recommendation)}</div>`;
  let list=node.children.map(id=>nodes.get(id)),heading=node.type==='terminal'?'Зоны терминала':node.type==='zone'?'Объекты зоны':node.type==='tank'?'Оборудование резервуара':'Состав оборудования';
  if(query||riskOnly||scope!=='all'){list=[...nodes.values()].filter(n=>n.id!=='terminal'&&matchesScope(n,scope)&&(!riskOnly||isRisk(n))&&(!query||`${n.name} ${n.code} ${n.asset?.internal||''}`.toLocaleLowerCase('ru').includes(query)));heading=riskOnly?'Объекты с риском':scope==='zone'?'Зоны':scope==='tank'?'Резервуары':scope==='equipment'?'Оборудование':'Результаты поиска';}
@@ -109,10 +158,10 @@ function render(){
  $('#dt-drawer-summary').hidden=!summary;
  $('#dt-drawer-section-title').innerHTML=showList?sectionTitle(heading,list.length):'';
  $('#dt-drawer-section-title').hidden=!showList;
- drawerListGroup.hidden=!showList;
+ drawerListGroup.hidden=!showList&&!(node.type==='tank'&&industrialOpen);
  document.querySelector('.layout-drawer-content > .dt3-back')?.remove();
  if(node.parent)backAction=`<button class="dt3-back button-smallest-ghost typography-button-smallest" type="button" data-node="${escape(node.parent)}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10.7325 7.56152C11.0426 7.28694 11.0714 6.81294 10.7968 6.50282C10.5222 6.1927 10.0482 6.16389 9.73811 6.43848L10.2353 7L10.7325 7.56152ZM6 10.75L5.50282 10.1885C5.34204 10.3308 5.25 10.5353 5.25 10.75C5.25 10.9647 5.34204 11.1692 5.50282 11.3115L6 10.75ZM9.73811 15.0615C10.0482 15.3361 10.5222 15.3073 10.7968 14.9972C11.0714 14.6871 11.0426 14.2131 10.7325 13.9385L10.2353 14.5L9.73811 15.0615ZM6.70588 10C6.29167 10 5.95588 10.3358 5.95588 10.75C5.95588 11.1642 6.29167 11.5 6.70588 11.5V10.75V10ZM17.25 17C17.25 17.4142 17.5858 17.75 18 17.75C18.4142 17.75 18.75 17.4142 18.75 17H18H17.25ZM10.2353 7L9.73811 6.43848L5.50282 10.1885L6 10.75L6.49718 11.3115L10.7325 7.56152L10.2353 7ZM6 10.75L5.50282 11.3115L9.73811 15.0615L10.2353 14.5L10.7325 13.9385L6.49718 10.1885L6 10.75ZM6.70588 10.75V11.5H12.3529V10.75V10H6.70588V10.75ZM12.3529 10.75V11.5C15.1457 11.5 17.25 13.4861 17.25 15.75H18H18.75C18.75 12.4914 15.7974 10 12.3529 10V10.75ZM18 15.75H17.25V17H18H18.75V15.75H18Z" fill="currentColor"/></svg><span>${escape(nodes.get(node.parent).name)}</span></button>`;
- drawerBody.innerHTML=showList?(list.length?`<div class="layout-list">${list.map(row).join('')}</div>`:window.BNTUI.renderEmptyState('Ничего не найдено. Попробуйте код или название объекта.',{size:'smallest'})):'';
+ drawerBody.innerHTML=(node.type==='tank'&&industrialOpen?telemetryDetail(node.id):'')+(showList?(list.length?`<div class="layout-list">${list.map(row).join('')}</div>`:window.BNTUI.renderEmptyState('Ничего не найдено. Попробуйте код или название объекта.',{size:'smallest'})):'');
  if(backAction)drawerListGroup.insertAdjacentHTML('afterend',backAction);
  requestAnimationFrame(updateDrawerScrollFades);
  if(asset)actionItems=[{href:window.BNTShell.routeHref(`/equipment-detail?id=${encodeURIComponent(asset.id)}`),label:'Паспорт',icon:actionIcons.passport},{href:`/toir?action=repair&asset=${encodeURIComponent(asset.name)}`,label:'Заявка ТОиР',icon:actionIcons.repair},{href:'/analytics',label:'Прогноз и риски',icon:actionIcons.risk},{href:'/procurement',label:'ЗИП и закупки',icon:actionIcons.procurement}];
@@ -122,11 +171,11 @@ function render(){
 }
 function select(id,{focus=true,history=true}={}){
  if(!nodes?.has(id))return;
- current=id;riskOnly=false;$('#dt-risks').setAttribute('aria-pressed','false');window.BNTUI.syncDropdown(searchScope,'all');window.BNTUI.applyScopedSearch(searchForm,{reset:true});
- scene?.select(id,focus);render();drawerBody.scrollTop=0;requestAnimationFrame(updateDrawerScrollFades);
+ if(current!==id){industrialOpen=false;selectedSensor='all';}current=id;riskOnly=false;$('#dt-risks').setAttribute('aria-pressed','false');window.BNTUI.syncDropdown(searchScope,'all');window.BNTUI.applyScopedSearch(searchForm,{reset:true});
+ scene?.select(id,focus);if(telemetry.has(id))scene?.showTankDetail(id,telemetry.read(id),selectedSensor);else scene?.clearTankDetail();render();drawerBody.scrollTop=0;requestAnimationFrame(updateDrawerScrollFades);
  if(history){const url=new URL(location.href);if(id==='terminal')url.searchParams.delete('object');else url.searchParams.set('object',id);window.history.replaceState(null,'',url);}
 }
-document.querySelector('.dt3-workspace').addEventListener('click',e=>{const btn=e.target.closest('[data-node]');if(btn)select(btn.dataset.node);});
+document.querySelector('.dt3-workspace').addEventListener('click',e=>{const btn=e.target.closest('[data-node]');if(btn){select(btn.dataset.node);return;}const toggle=e.target.closest('[data-dt-industrial]');if(toggle){industrialOpen=!industrialOpen;render();return;}const sensor=e.target.closest('[data-dt-sensor]');if(sensor&&telemetry.has(current)){selectedSensor=sensor.dataset.dtSensor;syncReading(telemetry.read(current));return;}const scenario=e.target.closest('[data-dt-scenario]');if(scenario)runScenario(scenario.dataset.dtScenario);});
 searchForm.addEventListener('scopedsearchchange',event=>{searchQuery=event.detail.query.toLocaleLowerCase('ru');render();});
 searchScope.querySelector('.ui-dropdown__trigger').addEventListener('click',()=>{closeZoneSelect();closeSpeedDials();});
 zoneSelectButton.addEventListener('click',()=>{closeScope();closeSpeedDials();});
@@ -139,7 +188,8 @@ $('#dt-risks').addEventListener('click',()=>{riskOnly=!riskOnly;$('#dt-risks').s
 workspace.addEventListener('workspacechange',event=>{if(!event.detail.open)closeZoneSelect();});
 $('#dt-plus').addEventListener('click',()=>applyZoom(zoomPercent+5));$('#dt-minus').addEventListener('click',()=>applyZoom(zoomPercent-5));zoomRange?.addEventListener('input',()=>applyZoom(Number(zoomRange.value)));setZoomUi(zoomPercent);
 setMotionLabel(true);$('#dt-motion').addEventListener('click',()=>setMotionLabel(scene.pause()));
-$('.layout-drawer-content').addEventListener('input',e=>{if(e.target.id!=='dt-fill')return;const fill=Number(e.target.value);nodes.get(current).fill=fill;scene?.setFill(current,fill);$('#dt-fill-value').textContent=fill+'%';e.target.closest('.range-line')?.style.setProperty('--scenario-progress',fill+'%');});
+$('.layout-drawer-content').addEventListener('input',e=>{if(e.target.id!=='dt-fill')return;const fill=Number(e.target.value);if(!telemetry.has(current))return;const reading=telemetry.setLevel(current,fill);nodes.get(current).fill=fill;scene?.setFill(current,fill);scene?.showTankDetail(current,reading,selectedSensor);$('#dt-fill-value').textContent=fill+'%';e.target.closest('.range-line')?.style.setProperty('--scenario-progress',fill+'%');const summary=document.querySelector('.dt3-industrial-summary');if(summary)summary.outerHTML=telemetrySummary(current);});
+$('.layout-drawer-content').addEventListener('change',e=>{if(e.target.id==='dt-fill'&&telemetry.has(current))render();});
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const openSpeedDial=document.querySelector('[data-speed-dial-secondary] .speed-dial-secondary__trigger[aria-expanded="true"]');if(openSpeedDial){closeSpeedDials();return;}if(searchScope.classList.contains('is-open')){closeScope();return;}if(zoneSelectButton.getAttribute('aria-expanded')==='true'){closeZoneSelect();return;}if(legendToggle?.getAttribute('aria-expanded')==='true'){setLegendOpen(false);return;}if(current!=='terminal')select(nodes.get(current).parent||'terminal');});
 const infoPopoverPortals=new WeakMap(),infoPopoverRoots=new WeakMap();
 function getInfoPopover(infoRoot){return infoRoot?.querySelector('[data-analytics-info-popover]')||infoPopoverPortals.get(infoRoot)?.popover||null;}
@@ -156,17 +206,18 @@ window.addEventListener('scroll',repositionOpenInfoPopovers,{passive:true});
 drawerBody?.addEventListener('scroll',repositionOpenInfoPopovers,{passive:true});
 const initial=new URL(location.href).searchParams.get('object')||new URL(location.href).searchParams.get('id')||'terminal';
 select(nodes.has(initial)?initial:'terminal',{history:false,focus:initial!=='terminal'});
-window.addEventListener('pagehide',e=>{if(!e.persisted){themeObserver?.disconnect();scene?.dispose();}});
+telemetryTimer=setInterval(()=>{const reading=telemetry.tick();if(reading)syncReading(reading);},1000);
+window.addEventListener('pagehide',e=>{if(!e.persisted){clearInterval(telemetryTimer);themeObserver?.disconnect();scene?.dispose();}});
 const cameraButtons=[...document.querySelectorAll('.dt3-view-select button,#dt-motion,.dt3-zoom button,.dt3-zoom input')];
 cameraButtons.forEach(button=>button.disabled=true);
 try {
- const {createTerminalScene}=await import('/assets/3d/terminal-scene-realistic.js?v=11011');
+ const {createTerminalScene}=await import('/assets/3d/terminal-scene-realistic.js?v=11012');
  scene=createTerminalScene(viewport,id=>select(id));
  syncSceneTheme();
  themeObserver=new MutationObserver(syncSceneTheme);
  themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
  themeObserver.observe(document.body,{attributes:true,attributeFilter:['data-theme']});
- scene.bind(nodes);scene.select(current,current!=='terminal');
+ scene.bind(nodes);scene.select(current,current!=='terminal');if(telemetry.has(current))scene.showTankDetail(current,telemetry.read(current),selectedSensor);
  cameraButtons.forEach(button=>button.disabled=false);
  setMotionLabel(scene.animating);
  $('#dt-loading').hidden=true;
