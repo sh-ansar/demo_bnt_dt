@@ -7,24 +7,26 @@ import {buildInfrastructure} from './mapped-infrastructure.js';
 import {terminalSceneTheme} from './theme.js';
 export function createTerminalScene(container, onSelect, rendererFactory = options => new T.WebGLRenderer(options)) {
 // Keep desktop quality; use a GPU-safe tier for narrow/touch-first devices.
+const quality = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('quality') : 'high';
+const fast = quality !== 'high';
 const mobile = typeof window !== 'undefined' && (window.matchMedia?.('(max-width: 800px)').matches ||
   (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)));
 const initialWidth = Math.max(1,container.clientWidth),initialHeight = Math.max(1,container.clientHeight);
 const colors=['#29AAE1','#FFB228','#55C98C','#A782EF'],names=['Газ','Дизтопливо','Бензин','Нефть'];
 const renderer=rendererFactory({antialias:!mobile,powerPreference:mobile?'low-power':'high-performance'});
-renderer.setPixelRatio(mobile?1:Math.min(typeof devicePixelRatio==='number'?devicePixelRatio:1,1.75));renderer.setSize(initialWidth,initialHeight);renderer.shadowMap.enabled=!mobile;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;container.append(renderer.domElement);
+renderer.setPixelRatio(mobile||fast?1:Math.min(typeof devicePixelRatio==='number'?devicePixelRatio:1,1.75));renderer.setSize(initialWidth,initialHeight);renderer.shadowMap.enabled=!mobile&&!fast;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;container.append(renderer.domElement);
 const scene=new T.Scene();scene.background=new T.Color(terminalSceneTheme.sky.light);scene.fog=new T.Fog(terminalSceneTheme.fog.light,750,1600);
 const foundationTop=-.19,foundationDepth=80*U;
 const [foundationMinX,foundationMinZ]=plan(-40,-70),[foundationMaxX,foundationMaxZ]=plan(1260,800);
 const foundationBounds=new T.Box3(new T.Vector3(foundationMinX,foundationTop-foundationDepth,foundationMinZ),new T.Vector3(foundationMaxX,foundationTop,foundationMaxZ));
-const atmosphere=createTerminalAtmosphere({exposure:renderer.toneMappingExposure,fogTop:foundationTop-foundationDepth*.12,fogDepth:foundationDepth*2.5,far:1800,foundationBounds,lite:mobile});
+const atmosphere=createTerminalAtmosphere({exposure:renderer.toneMappingExposure,fogTop:foundationTop-foundationDepth*.12,fogDepth:foundationDepth*2.5,far:1800,foundationBounds,lite:fast});
 const sky=atmosphere.sky;scene.add(sky);
 const camera=new T.PerspectiveCamera(38,initialWidth/initialHeight,.5,1800);
 // Preserve overview distance and azimuth while leaving sky above the horizon.
 function overviewOffset(x,y,z){const offset=new T.Vector3(x,y,z);return offset.setFromSphericalCoords(offset.length(),T.MathUtils.degToRad(90-camera.fov*.09),Math.atan2(x,z));}
 const home=overviewOffset(0,455,510),openingTarget=new T.Vector3(...[plan(805,505)[0],0,plan(805,505)[1]]),openingCamera=openingTarget.clone().add(overviewOffset(12,192,267));camera.position.copy(openingCamera);
 const controls=new OrbitControls(camera,renderer.domElement);controls.target.copy(openingTarget);controls.enableDamping=true;controls.minDistance=3.5;controls.maxDistance=1000;controls.maxPolarAngle=T.MathUtils.degToRad(87);controls.minPolarAngle=.03;
-const hemisphere=new T.HemisphereLight('#e7f4ff','#879083',1.8);scene.add(hemisphere);const sun=new T.DirectionalLight('#fff8ee',3);sun.position.set(-110,200,-70);sun.castShadow=!mobile;sun.shadow.mapSize.set(mobile?512:2048,mobile?512:2048);Object.assign(sun.shadow.camera,{left:-205,right:205,top:160,bottom:-160,near:1,far:500});sun.shadow.bias=-.00025;sun.shadow.normalBias=.045;scene.add(sun);
+const hemisphere=new T.HemisphereLight('#e7f4ff','#879083',1.8);scene.add(hemisphere);const sun=new T.DirectionalLight('#fff8ee',3);sun.position.set(-110,200,-70);sun.castShadow=!mobile&&!fast;sun.shadow.mapSize.set(mobile?512:2048,mobile?512:2048);Object.assign(sun.shadow.camera,{left:-205,right:205,top:160,bottom:-160,near:1,far:500});sun.shadow.bias=-.00025;sun.shadow.normalBias=.045;scene.add(sun);
 sun.position.copy(atmosphere.daylightDirection.clone().multiplyScalar(sun.position.length()));
 const fixed=new T.Group(),dynamic=new T.Group();scene.add(fixed,dynamic);const surfaces=createSurfaces();
 const mat=(color,opts={})=>new T.MeshStandardMaterial({color,roughness:.6,metalness:.15,...opts});
@@ -142,7 +144,7 @@ for(const [px,py,angle] of [[546,218,-.4],[492,145,-.4],[382,306,1.3],[285,285,1
 for(const root of dynamic.children){root.updateMatrixWorld(true);const inverse=root.matrixWorld.clone().invert(),groups=new Map();root.traverse(o=>{if(!o.isMesh||o.userData.tank)return;const key=o.geometry.uuid+o.material.uuid;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(o);});for(const items of groups.values()){if(items.length<3)continue;const inst=new T.InstancedMesh(items[0].geometry,items[0].material,items.length);items.forEach((o,i)=>inst.setMatrixAt(i,inverse.clone().multiply(o.matrixWorld)));inst.castShadow=true;inst.receiveShadow=true;inst.computeBoundingSphere();items.forEach(o=>o.removeFromParent());root.add(inst);}}
 fixed.updateMatrixWorld(true);const batches=new Map(),remove=[];fixed.traverse(o=>{if(!o.isMesh||o.material.transparent)return;const key=o.geometry.uuid+o.material.uuid;let b=batches.get(key);if(!b)batches.set(key,b={geo:o.geometry,mat:o.material,items:[]});b.items.push(o)});for(const b of batches.values()){if(b.items.length<3)continue;const inst=new T.InstancedMesh(b.geo,b.mat,b.items.length);b.items.forEach((o,i)=>{inst.setMatrixAt(i,o.matrixWorld);remove.push(o)});inst.castShadow=true;inst.receiveShadow=true;inst.computeBoundingSphere();scene.add(inst)}remove.forEach(o=>o.removeFromParent());
 const records=new Map(), pickables=[],zoneMeshes=[],equipmentRoot=new T.Group();scene.add(equipmentRoot);
-let catalog, currentId='terminal', selectionBox=null,down=null,animating=!matchMedia('(prefers-reduced-motion: reduce)').matches,isLight=true,clock=0,last=0,lastDraw=0,cameraGoal=null,frameId;
+let dirty=true;let catalog, currentId='terminal', selectionBox=null,down=null,animating=!matchMedia('(prefers-reduced-motion: reduce)').matches,isLight=true,clock=0,last=0,lastDraw=0,cameraGoal=null,frameId;
 const ray=new T.Raycaster(),pointer=new T.Vector2();
 const highlightMaterial=new T.MeshBasicMaterial({color:'#2bb8ff',transparent:true,opacity:.24,depthWrite:false});
 const selectionGroup=new T.Group();scene.add(selectionGroup);
@@ -153,7 +155,7 @@ function parseCssColor(value,fallback='rgba(68, 112, 134, .08)'){const source=(v
 function applySelectionFillMaterial(material){const fill=parseCssColor(cssToken(selectionFillToken,'rgba(43, 184, 255, .24)'));material.color.setStyle(fill.color);material.opacity=Number.isFinite(fill.opacity)?fill.opacity:1;material.transparent=material.opacity<1;material.needsUpdate=true;}
 function applySelectionStrokeMaterial(material){const stroke=parseCssColor(cssToken(selectionStrokeToken));material.color.setStyle(stroke.color);material.opacity=Number.isFinite(stroke.opacity)?stroke.opacity:1;material.transparent=material.opacity<1;material.needsUpdate=true;}
 function applySelectionTheme(){selectionGroup.traverse(o=>{if(o.userData.selectionStroke&&o.material)applySelectionStrokeMaterial(o.material);if(o.userData.selectionFill&&o.material)applySelectionFillMaterial(o.material);});}
-function go(pos,target){cameraGoal={pos:pos.clone(),target:target.clone()};}
+function go(pos,target){dirty=true;cameraGoal={pos:pos.clone(),target:target.clone()};}
 function focusZone(bounds,center){
  const direction=overviewOffset(.25,1,1.2).normalize(),right=new T.Vector3().crossVectors(camera.up,direction).normalize(),up=new T.Vector3().crossVectors(direction,right);
  const tanVertical=Math.tan(T.MathUtils.degToRad(camera.fov/2))*.8,tanHorizontal=tanVertical*camera.aspect;
@@ -164,7 +166,7 @@ function focusZone(bounds,center){
  }
  go(center.clone().addScaledVector(direction,Math.min(distance,controls.maxDistance)),center);
 }
-controls.addEventListener('start',()=>cameraGoal=null);
+controls.addEventListener('start',()=>{cameraGoal=null;dirty=true;});controls.addEventListener('change',()=>{dirty=true;});
 function tagged(group,id){group.traverse(o=>{if(o.isMesh){o.userData.entityId=id;pickables.push(o);}});}
 function equipment(node,pos) {
  const g=new T.Group();g.position.copy(pos);equipmentRoot.add(g);g.scale.setScalar(.28);
@@ -185,7 +187,7 @@ function equipment(node,pos) {
  tagged(g,node.id);return g;
 }
 function bind(nodes) {
- catalog=nodes;
+ catalog=nodes;dirty=true;
  for(const node of nodes.values()){
   if(node.type!=='tank')continue;
   const tank=tanks[node.tankIndex-1]; setFill(tank,node.fill/100);
@@ -216,7 +218,7 @@ function bind(nodes) {
 function isWithin(id,ancestor){for(let n=catalog.get(id);n;n=catalog.get(n.parent))if(n.id===ancestor)return true;return false;}
 function visible(object){for(let o=object;o;o=o.parent)if(!o.visible)return false;return true;}
 function selectEntity(id,focus=true){
- if(!catalog.has(id))return;currentId=id;
+ if(!catalog.has(id))return;currentId=id;dirty=true;
  const node=catalog.get(id);let activeTank=node;
  while(activeTank&&activeTank.type!=='tank')activeTank=catalog.get(activeTank.parent);
  for(const [key,rec] of records){const n=catalog.get(key);
@@ -228,9 +230,21 @@ function selectEntity(id,focus=true){
  const record=records.get(id);
  if(record){
   const bounds=record.bounds?.clone()||new T.Box3().setFromObject(record.group);bounds.expandByScalar(.45);
-  const helper=new T.Box3Helper(bounds,new T.Color('#008fca'));helper.userData.selectionStroke=true;helper.material.depthTest=false;applySelectionStrokeMaterial(helper.material);helper.renderOrder=10;selectionGroup.add(helper);
   const size=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3());
-  const fillMaterial=highlightMaterial.clone();applySelectionFillMaterial(fillMaterial);const fill=new T.Mesh(new T.BoxGeometry(size.x,size.y,size.z),fillMaterial);fill.userData.selectionFill=true;fill.position.copy(center);selectionGroup.add(fill);
+  if(record.tank){
+   const tank=record.tank;const radius=tank.r+.035;
+   const material=new T.LineBasicMaterial({color:'#009cde',transparent:true,opacity:.95,depthTest:true});
+   for(const y of [.55,.55+tank.h]){
+    const points=Array.from({length:64},(_,i)=>{const a=i*Math.PI/32;return new T.Vector3(tank.group.position.x+radius*Math.cos(a),y,tank.group.position.z+radius*Math.sin(a));});
+    const ring=new T.LineLoop(new T.BufferGeometry().setFromPoints(points),material.clone());ring.name='tank-selection-contour';selectionGroup.add(ring);
+   }
+   material.dispose();
+  }else if(node.type==='zone'){
+   const helper=new T.Box3Helper(bounds,new T.Color('#008fca'));helper.userData.selectionStroke=true;helper.material.depthTest=false;applySelectionStrokeMaterial(helper.material);helper.renderOrder=10;selectionGroup.add(helper);
+   const fillMaterial=highlightMaterial.clone();applySelectionFillMaterial(fillMaterial);const fill=new T.Mesh(new T.BoxGeometry(size.x,size.y,size.z),fillMaterial);fill.userData.selectionFill=true;fill.position.copy(center);selectionGroup.add(fill);
+  }else if(record.group){
+   record.group.updateMatrixWorld(true);record.group.traverse(mesh=>{if(!mesh.isMesh||mesh.isInstancedMesh||!visible(mesh))return;const outline=new T.LineSegments(new T.EdgesGeometry(mesh.geometry,25),new T.LineBasicMaterial({color:'#009cde',transparent:true,opacity:.85}));outline.matrix.copy(mesh.matrixWorld);outline.matrixAutoUpdate=false;selectionGroup.add(outline);});
+  }
   if(focus){if(node.type==='zone')focusZone(bounds,center);else{const span=Math.max(size.x,size.z,1.5),distance=Math.max(4.5,span*1.7);go(center.clone().add(new T.Vector3(distance*.25,distance,distance*1.2)),center);}}
  }else if(focus)go(openingCamera,openingTarget);
  container.dataset.selectedId=id;
@@ -239,21 +253,23 @@ function pointerUp(e){if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5)
 renderer.domElement.addEventListener('pointerdown',e=>down={x:e.clientX,y:e.clientY});renderer.domElement.addEventListener('pointerup',pointerUp);
 renderer.domElement.setAttribute('aria-label','3D-модель терминала. Для выбора с клавиатуры используйте список объектов.');
 renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();container.dispatchEvent(new CustomEvent('scene-error',{detail:'3D временно недоступно. Перезагрузите страницу для восстановления.'}));});
-function resize(){const w=container.clientWidth,h=container.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h);}
+function resize(){dirty=true;const w=container.clientWidth,h=container.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h);}
 const observer=new ResizeObserver(resize);observer.observe(container);
 atmosphere.attach(scene);
 function zoom(f){const p=camera.position.clone().sub(controls.target);p.setLength(T.MathUtils.clamp(p.length()*f,controls.minDistance,controls.maxDistance));go(p.add(controls.target),controls.target);}
-function setTheme(mode){isLight=mode!=='dark';const key=isLight?'light':'dark';scene.background.set(terminalSceneTheme.sky[key]);scene.fog.color.set(terminalSceneTheme.fog[key]);ground.color.set(terminalSceneTheme.ground[key]);foundationMaterial.color.set(terminalSceneTheme.ground[key]);asphalt.color.set(terminalSceneTheme.asphalt[key]);water.color.set(terminalSceneTheme.water[key]);atmosphere.setTheme(key);hemisphere.intensity=isLight?1.8:1.1;hemisphere.color.set(isLight?'#e7f4ff':terminalSceneTheme.sky.light);hemisphere.groundColor.set(isLight?'#879083':terminalSceneTheme.ground.dark);sun.intensity=isLight?3:.75;sun.color.set(isLight?'#fff8ee':terminalSceneTheme.sky.light);applySelectionTheme();return isLight;}
+function setTheme(mode){dirty=true;isLight=mode!=='dark';const key=isLight?'light':'dark';scene.background.set(terminalSceneTheme.sky[key]);scene.fog.color.set(terminalSceneTheme.fog[key]);ground.color.set(terminalSceneTheme.ground[key]);foundationMaterial.color.set(terminalSceneTheme.ground[key]);asphalt.color.set(terminalSceneTheme.asphalt[key]);water.color.set(terminalSceneTheme.water[key]);atmosphere.setTheme(key);hemisphere.intensity=isLight?1.8:1.1;hemisphere.color.set(isLight?'#e7f4ff':terminalSceneTheme.sky.light);hemisphere.groundColor.set(isLight?'#879083':terminalSceneTheme.ground.dark);sun.intensity=isLight?3:.75;sun.color.set(isLight?'#fff8ee':terminalSceneTheme.sky.light);applySelectionTheme();return isLight;}
 function theme(){return setTheme(isLight?'dark':'light');}
 function frame(now){frameId=requestAnimationFrame(frame);if(document.hidden){last=now;return;}
 // Cap phone rendering to 30fps: conserve battery and avoid thermal throttling.
 if(mobile && lastDraw && now-lastDraw<1000/30)return;
+ if(!animating&&!cameraGoal&&!dirty){controls.update();last=now;if(!dirty)return;}
+ dirty=false;
 lastDraw=now;const dt=Math.min((now-last)/1000,.05);last=now;if(animating)clock+=dt;if(cameraGoal){const a=1-Math.exp(-dt*5);camera.position.lerp(cameraGoal.pos,a);controls.target.lerp(cameraGoal.target,a);if(camera.position.distanceTo(cameraGoal.pos)<.05)cameraGoal=null;}if(water.userData.shader)water.userData.shader.uniforms.waveTime.value=clock;if(animating){trainU+=trainDirection*dt*1.2*U/tracks[12].getLength();const lower=movingWagons.at(-1).offset+.03;if(trainU>.97){trainU=.97;trainDirection=-1;}if(trainU<lower){trainU=lower;trainDirection=1;}}for(const w of movingWagons)onCurve(w.g,tracks[12],(trainU-w.offset+1)%1);for(const v of vehicles){if(animating)v.u=(v.u+dt*2.8*U/v.curve.getLength())%1;onCurve(v.g,v.curve,v.u);}controls.update();sky.position.copy(camera.position);atmosphere.update(clock,container.clientWidth);renderer.render(scene,camera);}
 frameId=requestAnimationFrame(frame);
 return {tanks,bind,select:selectEntity,zoom,theme,setTheme,
- setFill(id,value){const rec=records.get(id);if(rec?.tank)setFill(rec.tank,value/100);},
+ setFill(id,value){dirty=true;const rec=records.get(id);if(rec?.tank)setFill(rec.tank,value/100);},
  view(mode){if(mode==='plan'){const target=new T.Vector3(-41,0,-21),height=Math.max(500/camera.aspect,380)*.58/Math.tan(T.MathUtils.degToRad(camera.fov/2));go(target.clone().add(new T.Vector3(0,height,.1)),target);}else if(mode==='top'){const target=controls.target.clone();go(target.clone().add(new T.Vector3(0,Math.max(25,camera.position.distanceTo(target)),.1)),target);}else if(mode==='port')go(home,new T.Vector3());else selectEntity(currentId);},
- pause(){animating=!animating;return animating;},get animating(){return animating;},
+ pause(){dirty=true;animating=!animating;return animating;},get animating(){return animating;},
  dispose(){cancelAnimationFrame(frameId);observer.disconnect();controls.dispose();surfaces.dispose();atmosphere.dispose();renderer.dispose();scene.traverse(o=>{o.geometry?.dispose();if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material?.dispose();});renderer.domElement.remove();}
 };
 }
