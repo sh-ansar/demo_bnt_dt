@@ -68,3 +68,11 @@ export function createDemoTelemetry(nodes,now=()=>Date.now()){
   }
   return {read,reset,setLevel,start,stop,tick,has:id=>values.has(id),active:()=>running?{id:running.id,kind:running.kind}:null,history:id=>{requireTank(id);return histories.get(id).map(copy)},events:()=>events.map(e=>({...e}))};
 }
+
+export function assessDemoReading(r){
+ if(r.quality==="stale")return {tone:"stale",label:"Нет связи",reason:"Последнее измерение; данные не обновляются"};
+ if(r.scenario==="fill"&&r.levelPct>=90)return {tone:"warning",label:"Высокий уровень",reason:"Условный демонстрационный порог: 90%"};
+ if(r.scenario==="water"&&r.waterMm>=50)return {tone:"warning",label:"Рост воды",reason:"Условный демонстрационный порог: 50 мм"};
+ if(r.scenario==="temperature"&&r.temperatureC>=30)return {tone:"warning",label:"Рост температуры",reason:"Условный демонстрационный порог: 30 °C"};
+ return {tone:"normal",label:"Модельные данные",reason:"Демонстрационные показания, не технологические нормативы"};
+}

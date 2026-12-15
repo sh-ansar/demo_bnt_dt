@@ -1,0 +1,8 @@
+import assert from 'node:assert/strict';
+import {parseDemoCommand} from '../assets/3d/demo-commands.js';
+import {assessDemoReading} from '../assets/3d/telemetry-demo.js';
+const nodes=new Map([["terminal",{"id":"terminal","type":"terminal","name":"Терминал"}],["tankp3",{"id":"tankp3","type":"tank","name":"Резервуар P-3","code":"P-3","tankIndex":3}],["r-16",{"id":"r-16","type":"tank","name":"Резервуар R-16","code":"R-16","tankIndex":16}],["pump101",{"id":"pump101","type":"pump","name":"Насос Н-101","code":"Н-101"}],["r-16-pump",{"id":"r-16-pump","type":"pump","name":"Насос Д-Н-16","code":"Д-Н-16","illustrative":true}]]);
+const cases=[["ITP, покажи резервуар 3","select","tankp3"],["покажи резервуар Р-16","select","r-16"],["открой насос 101","select","pump101"],["покажи воду","sensor","water"],["покажи температуру","sensor","temperature"],["покажи уровень продукта","sensor","level"],["покажи историю","sensor","all"],["покажи риски","risk"],["верни общий вид","overview"],["вид сверху","view","top"],["сформируй сводку","summary"],["запусти насос 101","unknown"],["выключи клапан","unknown"],["покажи резервуар 999","not-found"]];
+for(const [input,type,value] of cases){const r=parseDemoCommand(input,nodes);assert.equal(r.type,type,input);if(value)assert.equal(r.id??r.sensor??r.mode,value,input);}
+for(const [r,tone] of [[{"quality":"stale"},"stale"],[{"quality":"simulated","scenario":"water","waterMm":51},"warning"],[{"quality":"simulated","scenario":"temperature","temperatureC":30},"warning"],[{"quality":"simulated","scenario":"fill","levelPct":89},"normal"],[{"quality":"simulated","scenario":"normal","levelPct":100},"normal"]])assert.equal(assessDemoReading(r).tone,tone);
+console.log('Read-only commands and conditional demo warnings passed');

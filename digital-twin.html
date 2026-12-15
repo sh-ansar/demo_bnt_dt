@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/assets/css/layout.css?v=4">
   <link rel="stylesheet" href="/assets/css/components.css?v=349">
   <link rel="stylesheet" href="/assets/css/shell-v91.css?v=9143">
-  <link rel="stylesheet" href="/assets/css/pages/dispatcher-3d.css?v=10053">
+  <link rel="stylesheet" href="/assets/css/pages/dispatcher-3d.css?v=10054">
   <link rel="stylesheet" href="/assets/css/pages/digital-twin-realistic.css?v=11003">
   <script type="importmap">{"imports":{"three":"/assets/3d/vendor/three.module.js"}}</script>
 </head>
@@ -108,6 +108,25 @@
             <div id="dt-view-select-mount"></div>
           </div>
         </div>
+        <details id="dt-command-panel" class="dt3-command-panel">
+          <summary class="typography-label-smallest">ITP · Команды и режим показа</summary>
+          <form id="dt-command-form" class="dt3-command-form">
+            <label for="dt-command-input" class="typography-body-smallest">Команда просмотра</label>
+            <div class="form-input"><div class="form-input__field"><input id="dt-command-input" class="form-input__control form-input__control--text" type="text" maxlength="160" placeholder="Покажи резервуар 3" autocomplete="off"></div></div>
+            <div class="dt3-industrial-actions">
+              <button type="submit" class="button-smallest-primary-radius typography-button-smallest">Выполнить</button>
+              <button id="dt-command-mic" type="button" class="button-smallest-secondary-radius typography-button-smallest">Микрофон</button>
+              <button id="dt-command-speak" type="button" class="button-smallest-secondary-radius typography-button-smallest">Озвучить</button>
+            </div>
+          </form>
+          <p id="dt-command-result" class="typography-body-smallest" role="status" aria-live="polite">Например: «Покажи резервуар 3», «Покажи воду», «Сформируй сводку», «Верни общий вид».</p>
+          <p class="dt3-industrial-note typography-body-smallest">Только просмотр. Микрофон включается по нажатию; распознавание браузером может использовать сеть. Озвучивание — только локальным голосом.</p>
+          <div class="dt3-industrial-actions">
+            <button id="dt-fullscreen" type="button" class="button-smallest-secondary-radius typography-button-smallest">Полный экран</button>
+            <button id="dt-quality" type="button" class="button-smallest-secondary-radius typography-button-smallest">Графика: быстро</button>
+          </div>
+          <output id="dt-performance" class="typography-body-smallest" hidden></output>
+        </details>
         <div class="dt3-control-panel__row dt3-legend-row">
           <div class="dt3-legend-heading">
             <span class="typography-label-smallest">Легенда</span>
@@ -173,6 +192,6 @@
 <script src="/assets/js/ui.js?v=68"></script>
 <script src="/assets/js/data/assets.js"></script>
 <script src="/assets/js/shell.js?v=9126"></script>
-<script type="module" src="/assets/js/pages/dispatcher-3d.js?v=11032"></script>
+<script type="module" src="/assets/js/pages/dispatcher-3d.js?v=11033"></script>
 </body>
 </html>

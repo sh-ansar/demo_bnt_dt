@@ -1,6 +1,7 @@
 import {createHierarchy,ancestors,descendants} from '/assets/3d/hierarchy.js';
 import {tankDescriptors} from '/assets/3d/layout.js';
-import {createDemoTelemetry} from '/assets/3d/telemetry-demo.js?v=2';
+import {createDemoTelemetry,assessDemoReading} from '/assets/3d/telemetry-demo.js?v=3';
+import {parseDemoCommand} from '/assets/3d/demo-commands.js?v=1';
 const $=s=>document.querySelector(s), viewport=$('#dt-viewport');
 const labels={building:'Здание',terminal:'Терминал',zone:'Зона',tank:'Резервуар',pump:'Насос',valve:'Клапан',sensor:'Датчик',motor:'Электродвигатель',coupling:'Муфта',cabinet:'Шкаф управления',equipment:'Оборудование'};
 const icons={building:'ЗД',zone:'ЗОНА',tank:'РВС',pump:'Н',valve:'К',sensor:'КИП',motor:'М',coupling:'МФ',cabinet:'ШУ',equipment:'ОБ'};
@@ -8,13 +9,14 @@ const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 let scene,themeObserver,nodes=createHierarchy(tankDescriptors,window.BNT_DATA.assets),current='terminal',riskOnly=false;
 const telemetry=createDemoTelemetry(nodes);
 let industrialOpen=false,selectedSensor='all',telemetryTimer=null;
+function decoratedReading(r){return {...r,alertTone:assessDemoReading(r).tone};}
 const sensorNames={all:'Общий вид',level:'Уровнемер',temperature:'Температурный профиль',water:'Датчик подтоварной воды'};
 function sampleTime(reading){return new Date(reading.sampleAt).toLocaleTimeString('ru-RU',{hour12:false});}
 function telemetrySummary(id){
- const r=telemetry.read(id);
- return `<div class="dt3-industrial-summary"><div class="dt3-industrial-head"><strong class="typography-label-smallest">Мониторинг резервуара</strong>${statusPill('Симуляция','purple')}</div>
+ const r=telemetry.read(id),assessment=assessDemoReading(r);
+ return `<div class="dt3-industrial-summary"><div class="dt3-industrial-head"><strong class="typography-label-smallest">Мониторинг резервуара</strong>${statusPill(assessment.tone==='normal'?'Симуляция':assessment.label,assessment.tone==='normal'?'purple':'orange')}</div>
  ${metrics([['Уровень',r.levelPct+'%'],['Температура',r.temperatureC+' °C'],['Вода',r.waterMm+' мм']])}
- <div class="typography-body-smallest dt3-industrial-note">Данные демонстрационные · <span data-dt-sample-time>${escape(sampleTime(r))}</span> · <span data-dt-quality>${r.quality==='stale'?'Нет связи · последнее измерение':'Модельные измерения'}</span></div>
+ <div class="typography-body-smallest dt3-industrial-note">Данные демонстрационные · <span data-dt-sample-time>${escape(sampleTime(r))}</span> · <span data-dt-quality>${escape(assessment.reason)}</span></div>
  <button type="button" class="button-smallest-secondary-radius typography-button-smallest" data-dt-industrial="toggle" aria-expanded="${industrialOpen}">${industrialOpen?'Свернуть мониторинг':'Датчики и сценарии'}</button></div>`;
 }
 function telemetryDetail(id){
@@ -57,16 +59,16 @@ function chooseSensor(id,sensor){
  if(current!==id||!telemetry.has(id)||!Object.hasOwn(sensorNames,sensor))return;
  const opened=industrialOpen;industrialOpen=true;selectedSensor=sensor;
  if(!opened)render();
- scene?.showTankDetail(id,telemetry.read(id),sensor);
+ scene?.showTankDetail(id,decoratedReading(telemetry.read(id)),sensor);
  refreshTelemetry();
 }
 function syncReading(reading){
  if(!reading)return;
  const node=nodes.get(reading.id);if(!node)return;
  node.fill=reading.levelPct;
- scene?.setFill(reading.id,reading.levelPct);
+ scene?.setFill(reading.id,reading.levelPct);scene?.setTankAlert(reading.id,assessDemoReading(reading).tone);
  if(current===reading.id){
-  scene?.showTankDetail(reading.id,reading,selectedSensor);
+  scene?.showTankDetail(reading.id,decoratedReading(reading),selectedSensor);
    }
  refreshTelemetry();
 }
@@ -197,7 +199,7 @@ function render(){
 function select(id,{focus=true,history=true}={}){
  if(!nodes?.has(id))return;
  if(current!==id){industrialOpen=false;selectedSensor='all';}current=id;riskOnly=false;$('#dt-risks').setAttribute('aria-pressed','false');window.BNTUI.syncDropdown(searchScope,'all');window.BNTUI.applyScopedSearch(searchForm,{reset:true});
- scene?.select(id,focus);if(telemetry.has(id))scene?.showTankDetail(id,telemetry.read(id),selectedSensor);else scene?.clearTankDetail();render();drawerBody.scrollTop=0;requestAnimationFrame(updateDrawerScrollFades);
+ scene?.select(id,focus);if(telemetry.has(id))scene?.showTankDetail(id,decoratedReading(telemetry.read(id)),selectedSensor);else scene?.clearTankDetail();render();drawerBody.scrollTop=0;requestAnimationFrame(updateDrawerScrollFades);
  if(history){const url=new URL(location.href);if(id==='terminal')url.searchParams.delete('object');else url.searchParams.set('object',id);window.history.replaceState(null,'',url);}
 }
 document.querySelector('.dt3-workspace').addEventListener('click',e=>{const btn=e.target.closest('[data-node]');if(btn){select(btn.dataset.node);return;}const toggle=e.target.closest('[data-dt-industrial]');if(toggle){industrialOpen=!industrialOpen;render();return;}const sensor=e.target.closest('[data-dt-sensor]');if(sensor&&telemetry.has(current)){chooseSensor(current,sensor.dataset.dtSensor);return;}const scenario=e.target.closest('[data-dt-scenario]');if(scenario)runScenario(scenario.dataset.dtScenario);});
@@ -213,7 +215,7 @@ $('#dt-risks').addEventListener('click',()=>{riskOnly=!riskOnly;$('#dt-risks').s
 workspace.addEventListener('workspacechange',event=>{if(!event.detail.open)closeZoneSelect();});
 $('#dt-plus').addEventListener('click',()=>applyZoom(zoomPercent+5));$('#dt-minus').addEventListener('click',()=>applyZoom(zoomPercent-5));zoomRange?.addEventListener('input',()=>applyZoom(Number(zoomRange.value)));setZoomUi(zoomPercent);
 setMotionLabel(true);$('#dt-motion').addEventListener('click',()=>setMotionLabel(scene.pause()));
-$('.layout-drawer-content').addEventListener('input',e=>{if(e.target.id!=='dt-fill')return;const fill=Number(e.target.value);if(!telemetry.has(current))return;if(telemetry.read(current).quality==='stale')return;const reading=telemetry.setLevel(current,fill,false);nodes.get(current).fill=fill;scene?.setFill(current,fill);scene?.showTankDetail(current,reading,selectedSensor);$('#dt-fill-value').textContent=fill+'%';e.target.closest('.range-line')?.style.setProperty('--scenario-progress',fill+'%');const summary=document.querySelector('.dt3-industrial-summary');if(summary)summary.outerHTML=telemetrySummary(current);});
+$('.layout-drawer-content').addEventListener('input',e=>{if(e.target.id!=='dt-fill')return;const fill=Number(e.target.value);if(!telemetry.has(current))return;if(telemetry.read(current).quality==='stale')return;const reading=telemetry.setLevel(current,fill,false);nodes.get(current).fill=fill;scene?.setFill(current,fill);scene?.setTankAlert(current,assessDemoReading(reading).tone);scene?.showTankDetail(current,decoratedReading(reading),selectedSensor);$('#dt-fill-value').textContent=fill+'%';e.target.closest('.range-line')?.style.setProperty('--scenario-progress',fill+'%');const summary=document.querySelector('.dt3-industrial-summary');if(summary)summary.outerHTML=telemetrySummary(current);});
 $('.layout-drawer-content').addEventListener('change',e=>{if(e.target.id==='dt-fill'&&telemetry.has(current)&&telemetry.read(current).quality!=='stale')syncReading(telemetry.setLevel(current,Number(e.target.value)));});
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const openSpeedDial=document.querySelector('[data-speed-dial-secondary] .speed-dial-secondary__trigger[aria-expanded="true"]');if(openSpeedDial){closeSpeedDials();return;}if(searchScope.classList.contains('is-open')){closeScope();return;}if(zoneSelectButton.getAttribute('aria-expanded')==='true'){closeZoneSelect();return;}if(legendToggle?.getAttribute('aria-expanded')==='true'){setLegendOpen(false);return;}if(current!=='terminal')select(nodes.get(current).parent||'terminal');});
 const infoPopoverPortals=new WeakMap(),infoPopoverRoots=new WeakMap();
@@ -229,6 +231,85 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')closeInfoPop
 window.addEventListener('resize',repositionOpenInfoPopovers);
 window.addEventListener('scroll',repositionOpenInfoPopovers,{passive:true});
 drawerBody?.addEventListener('scroll',repositionOpenInfoPopovers,{passive:true});
+// Assistant is local command dispatch, not a language model or industrial controller.
+const assistantForm=$('#dt-command-form'),assistantInput=$('#dt-command-input'),assistantResult=$('#dt-command-result'),micButton=$('#dt-command-mic'),speakButton=$('#dt-command-speak');
+let recognition=null,recognizing=false;
+function reply(text){assistantResult.textContent=text;return text;}
+function selectedTank(){
+ for(let n=nodes.get(current);n;n=nodes.get(n.parent))if(n.type==='tank')return n;
+ return null;
+}
+function executeCommand(input){
+ const command=parseDemoCommand(input,nodes);
+ if(command.type==='select'){select(command.id);return reply('Открыт объект: '+nodes.get(command.id).name);}
+ if(command.type==='overview'){select('terminal');return reply('Общий вид терминала.');}
+ if(command.type==='view'){setView(command.mode);return reply(scene?'Вид сверху.':'3D пока недоступно.');}
+ if(command.type==='risk'){
+  riskOnly=true;$('#dt-risks').setAttribute('aria-pressed','true');render();
+  return reply('Открыт список объектов с рисками из демонстрационного реестра.');
+ }
+ if(command.type==='summary'||command.type==='sensor'){
+  const tank=selectedTank();
+  if(!tank)return reply('Сначала выберите резервуар. Например: «Покажи резервуар 3».');
+  if(current!==tank.id)select(tank.id);
+  const r=telemetry.read(tank.id),a=assessDemoReading(r);
+  if(command.type==='sensor')chooseSensor(tank.id,command.sensor);
+  return reply(tank.name+'. '+(command.type==='sensor'?sensorNames[command.sensor]+'. ':'')+'Демо: уровень '+r.levelPct+'%, температура '+r.temperatureC+' °C, вода '+r.waterMm+' мм. '+a.reason+'. Измерение: '+sampleTime(r)+'.');
+ }
+ if(command.type==='not-found'||command.type==='ambiguous')return reply('Объект не найден однозначно. Уточните код из списка оборудования.');
+ return reply('Команда не поддерживается. Доступны только просмотр объектов, показаний и рисков.');
+}
+assistantForm?.addEventListener('submit',e=>{e.preventDefault();executeCommand(assistantInput.value);});
+const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(micButton){
+ micButton.disabled=!Recognition;
+ if(!Recognition)micButton.title='Распознавание речи недоступно; используйте текст';
+ micButton.addEventListener('click',()=>{
+  if(recognizing){recognition?.abort();return;}
+  if(!Recognition)return;
+  // Only explicit one-shot microphone use. The browser's recognition provider may use the network.
+  try{
+   recognition=new Recognition();recognition.lang='ru-RU';recognition.continuous=false;recognition.interimResults=false;recognition.maxAlternatives=1;
+   const instance=recognition;
+   recognition.onstart=()=>{recognizing=true;micButton.textContent='Стоп';reply('Слушаю команду…');};
+   recognition.onresult=e=>{if(recognition!==instance)return;const text=e.results?.[0]?.[0]?.transcript||'';assistantInput.value=text;executeCommand(text);};
+   recognition.onerror=()=>reply('Голос недоступен. Введите команду текстом.');
+   recognition.onend=()=>{if(recognition!==instance)return;recognizing=false;recognition=null;micButton.textContent='Микрофон';};
+   recognition.start();
+  }catch{recognizing=false;recognition=null;micButton.textContent='Микрофон';reply('Не удалось открыть микрофон. Используйте текст.');}
+ });
+}
+speakButton?.addEventListener('click',()=>{
+ if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return reply('Озвучивание недоступно в браузере.');
+ const voice=window.speechSynthesis.getVoices().find(v=>v.localService&&v.lang.toLowerCase().startsWith('ru'));
+ if(!voice)return reply('Локальный русский голос недоступен. Текст ответа остаётся доступным.');
+ const u=new SpeechSynthesisUtterance(assistantResult.textContent);u.voice=voice;u.lang=voice.lang;window.speechSynthesis.cancel();window.speechSynthesis.speak(u);
+});
+$('#dt-command-panel')?.addEventListener('toggle',e=>{if(!e.currentTarget.open&&recognition)recognition.abort();});
+const fullscreenButton=$('#dt-fullscreen'),qualityButton=$('#dt-quality'),perfOutput=$('#dt-performance');
+fullscreenButton?.addEventListener('click',async()=>{
+ try{if(document.fullscreenElement===workspace)await document.exitFullscreen();else if(workspace.requestFullscreen)await workspace.requestFullscreen();else reply('Полноэкранный режим недоступен.');}
+ catch{reply('Браузер не разрешил полноэкранный режим.');}
+});
+document.addEventListener('fullscreenchange',()=>{if(fullscreenButton)fullscreenButton.textContent=document.fullscreenElement===workspace?'Выйти из полного экрана':'Полный экран';});
+function syncQuality(){
+ if(!qualityButton)return;
+ const high=new URL(location.href).searchParams.get('quality')==='high';
+ qualityButton.textContent=high?'Графика: детально':'Графика: быстро';
+ qualityButton.title='Изменить качество с перезагрузкой сцены';
+}
+qualityButton?.addEventListener('click',()=>{
+ if(!window.confirm('Смена качества перезагрузит 3D и сбросит демонстрационные показания. Продолжить?'))return;
+ const url=new URL(location.href);url.searchParams.set('quality',url.searchParams.get('quality')==='high'?'fast':'high');location.assign(url.href);
+});
+syncQuality();
+let perfTimer=null;
+if(perfOutput&&new URL(location.href).searchParams.get('debug3d')==='1'){
+ perfOutput.hidden=false;
+ perfTimer=setInterval(()=>{const d=scene?.diagnostics();if(d)perfOutput.textContent='3D '+d.quality+' · первый кадр '+Math.round(d.firstFrameMs??0)+' мс · CPU отрисовки '+d.lastDrawMs.toFixed(1)+' мс · вызовы '+(d.drawCalls??'—')+' · отложено '+d.deferredEquipment;},1000);
+}
+window.addEventListener('pagehide',e=>{recognition?.abort();window.speechSynthesis?.cancel();if(!e.persisted&&perfTimer)clearInterval(perfTimer);});
+
 const initial=new URL(location.href).searchParams.get('object')||new URL(location.href).searchParams.get('id')||'terminal';
 select(nodes.has(initial)?initial:'terminal',{history:false,focus:initial!=='terminal'});
 telemetryTimer=setInterval(()=>{const reading=telemetry.tick();if(reading)syncReading(reading);},1000);
@@ -236,13 +317,13 @@ window.addEventListener('pagehide',e=>{if(!e.persisted){clearInterval(telemetryT
 const cameraButtons=[...document.querySelectorAll('.dt3-view-select button,#dt-motion,.dt3-zoom button,.dt3-zoom input')];
 cameraButtons.forEach(button=>button.disabled=true);
 try {
- const {createTerminalScene}=await import('/assets/3d/terminal-scene-realistic.js?v=11013');
+ const {createTerminalScene}=await import('/assets/3d/terminal-scene-realistic.js?v=11014');
  scene=createTerminalScene(viewport,id=>select(id),undefined,{onSensor:chooseSensor});
  syncSceneTheme();
  themeObserver=new MutationObserver(syncSceneTheme);
  themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
  themeObserver.observe(document.body,{attributes:true,attributeFilter:['data-theme']});
- scene.bind(nodes);scene.select(current,current!=='terminal');if(telemetry.has(current))scene.showTankDetail(current,telemetry.read(current),selectedSensor);
+ scene.bind(nodes);scene.select(current,current!=='terminal');if(telemetry.has(current))scene.showTankDetail(current,decoratedReading(telemetry.read(current)),selectedSensor);
  cameraButtons.forEach(button=>button.disabled=false);
  setMotionLabel(scene.animating);
  $('#dt-loading').hidden=true;
