@@ -20,5 +20,5 @@ for (const tone of ['neutral', 'mustard', 'turquoise', 'purple', 'warning', 'err
   assert.equal((tokens.match(new RegExp('--system-elements-semantic-' + tone + '-primary:', 'g')) || []).length, 2);
 }
 assert.match(await read('digital-twin.html'), /dispatcher-3d\.css\?v=10054/);
-assert.match(await read('equipment-detail.html'), /equipment-detail\.js\?v=13/);
+assert.match(await read('equipment-detail.html'), /equipment-detail\.js\?v=14/);
 console.log('Digital twin UI colors: approved product roles, themed warning/error/default risk indicators, no local RGB, synchronized versions. Physical 3D materials unchanged; browser pixels excluded.');
