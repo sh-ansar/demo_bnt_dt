@@ -1,0 +1,56 @@
+name: BNT Digital Twin QA
+on:
+  push:
+    branches: [feature/bnt-intelligent-control-center]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bnt-twin-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax and targeted regression
+        run: |
+          node --check assets/3d/terminal-scene-realistic.js
+          node --check assets/3d/telemetry-demo.js
+          node --check assets/3d/demo-commands.js
+          node --check assets/js/pages/dispatcher-3d.js
+          node tests/telemetry-demo.test.mjs
+          node tests/demo-commands.test.mjs
+          node tests/dispatcher-3d.test.mjs
+          node tests/terminal-atmosphere.test.mjs
+          node tests/digital-twin-colors.test.mjs
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Install browser tooling in CI only
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Exercise the actual local website
+        run: |
+          node server.js > /tmp/bnt-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/digital-twin > /dev/null; then break; fi
+            sleep 1
+          done
+          node tests/digital-twin-browser.smoke.mjs
