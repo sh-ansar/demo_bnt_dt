@@ -23,13 +23,14 @@ export function createDemoTelemetry(nodes,now=()=>Date.now()){
     log(id,"reset","Демонстрационные показания восстановлены");
     return store(id,reading);
   }
-  function setLevel(id,level){
+  function setLevel(id,level,record=true){
     if(!Number.isFinite(level)||level<0||level>100)throw new Error("Level must be between 0 and 100");
     if(running?.id===id)running=null;
     const previous=requireTank(id);
+    if(previous.quality==='stale')throw new Error('Восстановите связь перед изменением уровня');
     const reading={...copy(previous),levelPct:round(level),quality:"simulated",scenario:"manual",sampleAt:now()};
-    log(id,"manual","Демонстрационный уровень изменён");
-    return store(id,reading);
+    if(record)log(id,"manual","Демонстрационный уровень изменён");
+    return store(id,reading,record);
   }
   function start(id,kind){
     requireTank(id);

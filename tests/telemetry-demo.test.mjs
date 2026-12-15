@@ -7,7 +7,7 @@ assert.throws(()=>m.read('p'));assert.throws(()=>m.setLevel('r-1',101));
 m.start('r-1','fill');assert.throws(()=>m.start('r-2','water'));
 now+=6000;assert.equal(m.tick().levelPct,95.5);assert.equal(m.tick(),null);
 now+=6000;assert.equal(m.tick().levelPct,100);assert.equal(m.active(),null);
-const before=m.read('r-1');now+=5000;m.start('r-1','offline');assert.equal(m.read('r-1').sampleAt,before.sampleAt);assert.equal(m.read('r-1').quality,'stale');assert.equal(m.tick(),null);assert.throws(()=>m.start('r-1','fill'));
+const before=m.read('r-1');now+=5000;m.start('r-1','offline');assert.equal(m.read('r-1').sampleAt,before.sampleAt);assert.equal(m.read('r-1').quality,'stale');assert.equal(m.tick(),null);assert.throws(()=>m.start('r-1','fill'));assert.throws(()=>m.setLevel('r-1',30));
 assert.equal(m.reset('r-1').levelPct,91);
 m.start('r-2','water');now+=12000;assert.equal(m.tick().waterMm,74);assert.equal(m.read('r-1').levelPct,91);
 m.start('r-2','temperature');now+=12000;assert.equal(m.tick().temperatureC,30.7);

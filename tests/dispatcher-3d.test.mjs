@@ -14,6 +14,9 @@ const renderer={domElement:dom,shadowMap:{},setPixelRatio(){},setSize(){},dispos
 const container={clientWidth:900,clientHeight:700,append(){},dataset:{},dispatchEvent(){}};
 const chosen=[];const app=createTerminalScene(container,id=>chosen.push(id),()=>renderer);const nodes=createHierarchy(app.tanks,context.window.BNT_DATA.assets);app.bind(nodes);
 app.select('terminal',false);nextFrame(1000);assert.equal(app.tanks.length,80);
+const initialDeferred=app.diagnostics().deferredEquipment;assert(initialDeferred>0,'Hidden tank nodes defer geometry');
+assert(app.diagnostics().firstFrameMs>=0);
+
 function assertSkyInOpeningView(){
  rendered.updateMatrixWorld(true);camera.updateMatrixWorld(true);
  const skyRay=new T.Raycaster();skyRay.setFromCamera(new T.Vector2(0,.95),camera);
@@ -36,6 +39,8 @@ function allMeshes(){const a=[];rendered.traverse(o=>{if(o.isMesh)a.push(o)});re
 function visible(o){for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;}
 for(const id of ['west','tankp3','pump101','pump101-motor','r-16','east','r-49','r-49-pump','rail','service','terminal']){app.select(id);for(let i=0;i<60;i++)nextFrame(1100+i*16);assert.equal(container.dataset.selectedId,id);assert(camera.position.toArray().every(Number.isFinite));}
 app.select('pump101');nextFrame(3000);assert(allMeshes().some(m=>m.userData.entityId==='pump101'&&visible(m)));assert(allMeshes().filter(m=>m.userData.entityId==='r-49-pump').every(m=>!visible(m)));
+assert(app.diagnostics().deferredEquipment<initialDeferred,'Drill-down constructs deferred equipment');
+app.select('tankp3');const reading={levelPct:42,waterMm:20,quality:'simulated'};assert(app.showTankDetail('tankp3',reading));const detail=rendered.getObjectByName('tank-telemetry-demo');assert(detail);assert(detail.getObjectByName('temperature-sensor-8'));const sensor=detail.getObjectByName('level-sensor');app.showTankDetail('tankp3',{...reading,levelPct:75},'level');assert.equal(rendered.getObjectByName('tank-telemetry-demo'),detail,'Updates reuse geometry');assert.equal(detail.getObjectByName('level-sensor'),sensor);app.select('terminal');assert(!rendered.getObjectByName('tank-telemetry-demo'));app.select('tankp3');let contour=false,box=false;rendered.traverse(o=>{if(o.name==='tank-selection-contour')contour=true;if(o.type==='Box3Helper')box=true;});assert(contour&&!box,'Tank selection uses vessel contours');
 app.setFill('tankp3',0);assert.equal(app.tanks[2].body.visible,false);app.setFill('tankp3',100);assert.equal(app.tanks[2].fill,1);app.select('terminal');assert.equal(app.tanks[2].roof.visible,true);
 app.select('pump101');for(let i=0;i<120;i++)nextFrame(4000+i*16);rendered.updateMatrixWorld(true);camera.updateMatrixWorld(true);
 const meshes=allMeshes().filter(m=>m.userData.entityId==='pump101');const point=new T.Box3().setFromObject(meshes[0].parent).getCenter(new T.Vector3()).project(camera);

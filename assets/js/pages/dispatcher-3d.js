@@ -1,6 +1,6 @@
 import {createHierarchy,ancestors,descendants} from '/assets/3d/hierarchy.js';
 import {tankDescriptors} from '/assets/3d/layout.js';
-import {createDemoTelemetry} from '/assets/3d/telemetry-demo.js?v=1';
+import {createDemoTelemetry} from '/assets/3d/telemetry-demo.js?v=2';
 const $=s=>document.querySelector(s), viewport=$('#dt-viewport');
 const labels={building:'Здание',terminal:'Терминал',zone:'Зона',tank:'Резервуар',pump:'Насос',valve:'Клапан',sensor:'Датчик',motor:'Электродвигатель',coupling:'Муфта',cabinet:'Шкаф управления',equipment:'Оборудование'};
 const icons={building:'ЗД',zone:'ЗОНА',tank:'РВС',pump:'Н',valve:'К',sensor:'КИП',motor:'М',coupling:'МФ',cabinet:'ШУ',equipment:'ОБ'};
@@ -35,6 +35,31 @@ function telemetryDetail(id){
  <div class="table-wrap"><table class="data-table"><thead><tr><th>Время</th><th>Уровень</th><th>Темп.</th><th>Вода</th></tr></thead><tbody>${history}</tbody></table></div>
  <strong class="typography-label-smallest">События</strong>${eventRows||'<span class="typography-body-smallest">Нет событий</span>'}</section>`;
 }
+function replaceTelemetry(selector,markup){
+ const element=document.querySelector(selector);if(!element)return;
+ const active=document.activeElement;
+ const focus=element.contains(active)?['data-dt-industrial','data-dt-sensor','data-dt-scenario'].find(k=>active.hasAttribute(k)):null;
+ const value=focus?active.getAttribute(focus):null;
+ element.outerHTML=markup;
+ if(focus)document.querySelector(selector)?.querySelectorAll('['+focus+']').forEach(b=>{if(b.getAttribute(focus)===value&&!b.disabled)b.focus({preventScroll:true});});
+}
+function refreshTelemetry(){
+ if(!telemetry.has(current))return;
+ const r=telemetry.read(current),slider=$('#dt-fill'),label=$('#dt-fill-value');
+ if(slider){slider.disabled=r.quality==='stale';if(document.activeElement!==slider)slider.value=r.levelPct;slider.closest('.range-line')?.style.setProperty('--scenario-progress',r.levelPct+'%');}
+ if(label)label.textContent=r.levelPct+'%';
+ const scroll=drawerBody.scrollTop;
+ replaceTelemetry('.dt3-industrial-summary',telemetrySummary(current));
+ if(industrialOpen)replaceTelemetry('.dt3-industrial-detail',telemetryDetail(current));
+ drawerBody.scrollTop=scroll;
+}
+function chooseSensor(id,sensor){
+ if(current!==id||!telemetry.has(id)||!Object.hasOwn(sensorNames,sensor))return;
+ const opened=industrialOpen;industrialOpen=true;selectedSensor=sensor;
+ if(!opened)render();
+ scene?.showTankDetail(id,telemetry.read(id),sensor);
+ refreshTelemetry();
+}
 function syncReading(reading){
  if(!reading)return;
  const node=nodes.get(reading.id);if(!node)return;
@@ -42,13 +67,13 @@ function syncReading(reading){
  scene?.setFill(reading.id,reading.levelPct);
  if(current===reading.id){
   scene?.showTankDetail(reading.id,reading,selectedSensor);
-  const scroll=drawerBody.scrollTop;render();drawerBody.scrollTop=scroll;
- }
+   }
+ refreshTelemetry();
 }
 function runScenario(kind){
  if(!telemetry.has(current))return;
  try{
-  if(kind==='stop'){telemetry.stop();render();}
+  if(kind==='stop'){telemetry.stop();refreshTelemetry();}
   else if(kind==='reset')syncReading(telemetry.reset(current));
   else syncReading(telemetry.start(current,kind));
  }catch(e){const note=document.querySelector('[data-dt-scenario-note]');if(note)note.textContent=e.message;}
@@ -148,7 +173,7 @@ function render(){
  else if(node.type==='terminal'){summary+=metrics([['Зоны',6],['Резервуары',tankDescriptors.length]]);}
  else if(node.type==='zone'){const all=descendants(nodes,node.id);summary+=metrics([['Резервуары',all.filter(n=>n.type==='tank').length],['Объекты с риском',all.filter(isRisk).length]]);}
  else if(node.type==='building'){summary+=metrics([['Высота · оценка',node.estimatedHeight+' м']]);}
- else if(node.type==='tank'){summary+=`${pillRow([productPill(node.product)])}<div class="range-line" style="--scenario-progress:${node.fill}%"><label for="dt-fill"><span>Наполнение · демо</span><b id="dt-fill-value">${node.fill}%</b></label><div class="scenario-range"><span class="scenario-range__track" aria-hidden="true"><span class="scenario-range__line"></span></span><input id="dt-fill" type="range" min="0" max="100" value="${node.fill}" aria-label="Демонстрационное наполнение резервуара"></div></div>`;}
+ else if(node.type==='tank'){summary+=`${pillRow([productPill(node.product)])}<div class="range-line" style="--scenario-progress:${node.fill}%"><label for="dt-fill"><span>Наполнение · демо</span><b id="dt-fill-value">${node.fill}%</b></label><div class="scenario-range"><span class="scenario-range__track" aria-hidden="true"><span class="scenario-range__line"></span></span><input id="dt-fill" type="range" min="0" max="100" value="${node.fill}" ${telemetry.read(node.id).quality==='stale'?'disabled':''} aria-label="Демонстрационное наполнение резервуара"></div></div>`;}
  if(node.type==='tank')summary+=telemetrySummary(node.id);
  if(asset?.recommendation)summary+=`<div class="decision-note">${escape(asset.recommendation)}</div>`;
  let list=node.children.map(id=>nodes.get(id)),heading=node.type==='terminal'?'Зоны терминала':node.type==='zone'?'Объекты зоны':node.type==='tank'?'Оборудование резервуара':'Состав оборудования';
@@ -175,7 +200,7 @@ function select(id,{focus=true,history=true}={}){
  scene?.select(id,focus);if(telemetry.has(id))scene?.showTankDetail(id,telemetry.read(id),selectedSensor);else scene?.clearTankDetail();render();drawerBody.scrollTop=0;requestAnimationFrame(updateDrawerScrollFades);
  if(history){const url=new URL(location.href);if(id==='terminal')url.searchParams.delete('object');else url.searchParams.set('object',id);window.history.replaceState(null,'',url);}
 }
-document.querySelector('.dt3-workspace').addEventListener('click',e=>{const btn=e.target.closest('[data-node]');if(btn){select(btn.dataset.node);return;}const toggle=e.target.closest('[data-dt-industrial]');if(toggle){industrialOpen=!industrialOpen;render();return;}const sensor=e.target.closest('[data-dt-sensor]');if(sensor&&telemetry.has(current)){selectedSensor=sensor.dataset.dtSensor;syncReading(telemetry.read(current));return;}const scenario=e.target.closest('[data-dt-scenario]');if(scenario)runScenario(scenario.dataset.dtScenario);});
+document.querySelector('.dt3-workspace').addEventListener('click',e=>{const btn=e.target.closest('[data-node]');if(btn){select(btn.dataset.node);return;}const toggle=e.target.closest('[data-dt-industrial]');if(toggle){industrialOpen=!industrialOpen;render();return;}const sensor=e.target.closest('[data-dt-sensor]');if(sensor&&telemetry.has(current)){chooseSensor(current,sensor.dataset.dtSensor);return;}const scenario=e.target.closest('[data-dt-scenario]');if(scenario)runScenario(scenario.dataset.dtScenario);});
 searchForm.addEventListener('scopedsearchchange',event=>{searchQuery=event.detail.query.toLocaleLowerCase('ru');render();});
 searchScope.querySelector('.ui-dropdown__trigger').addEventListener('click',()=>{closeZoneSelect();closeSpeedDials();});
 zoneSelectButton.addEventListener('click',()=>{closeScope();closeSpeedDials();});
@@ -188,8 +213,8 @@ $('#dt-risks').addEventListener('click',()=>{riskOnly=!riskOnly;$('#dt-risks').s
 workspace.addEventListener('workspacechange',event=>{if(!event.detail.open)closeZoneSelect();});
 $('#dt-plus').addEventListener('click',()=>applyZoom(zoomPercent+5));$('#dt-minus').addEventListener('click',()=>applyZoom(zoomPercent-5));zoomRange?.addEventListener('input',()=>applyZoom(Number(zoomRange.value)));setZoomUi(zoomPercent);
 setMotionLabel(true);$('#dt-motion').addEventListener('click',()=>setMotionLabel(scene.pause()));
-$('.layout-drawer-content').addEventListener('input',e=>{if(e.target.id!=='dt-fill')return;const fill=Number(e.target.value);if(!telemetry.has(current))return;const reading=telemetry.setLevel(current,fill);nodes.get(current).fill=fill;scene?.setFill(current,fill);scene?.showTankDetail(current,reading,selectedSensor);$('#dt-fill-value').textContent=fill+'%';e.target.closest('.range-line')?.style.setProperty('--scenario-progress',fill+'%');const summary=document.querySelector('.dt3-industrial-summary');if(summary)summary.outerHTML=telemetrySummary(current);});
-$('.layout-drawer-content').addEventListener('change',e=>{if(e.target.id==='dt-fill'&&telemetry.has(current))render();});
+$('.layout-drawer-content').addEventListener('input',e=>{if(e.target.id!=='dt-fill')return;const fill=Number(e.target.value);if(!telemetry.has(current))return;if(telemetry.read(current).quality==='stale')return;const reading=telemetry.setLevel(current,fill,false);nodes.get(current).fill=fill;scene?.setFill(current,fill);scene?.showTankDetail(current,reading,selectedSensor);$('#dt-fill-value').textContent=fill+'%';e.target.closest('.range-line')?.style.setProperty('--scenario-progress',fill+'%');const summary=document.querySelector('.dt3-industrial-summary');if(summary)summary.outerHTML=telemetrySummary(current);});
+$('.layout-drawer-content').addEventListener('change',e=>{if(e.target.id==='dt-fill'&&telemetry.has(current)&&telemetry.read(current).quality!=='stale')syncReading(telemetry.setLevel(current,Number(e.target.value)));});
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const openSpeedDial=document.querySelector('[data-speed-dial-secondary] .speed-dial-secondary__trigger[aria-expanded="true"]');if(openSpeedDial){closeSpeedDials();return;}if(searchScope.classList.contains('is-open')){closeScope();return;}if(zoneSelectButton.getAttribute('aria-expanded')==='true'){closeZoneSelect();return;}if(legendToggle?.getAttribute('aria-expanded')==='true'){setLegendOpen(false);return;}if(current!=='terminal')select(nodes.get(current).parent||'terminal');});
 const infoPopoverPortals=new WeakMap(),infoPopoverRoots=new WeakMap();
 function getInfoPopover(infoRoot){return infoRoot?.querySelector('[data-analytics-info-popover]')||infoPopoverPortals.get(infoRoot)?.popover||null;}
@@ -211,8 +236,8 @@ window.addEventListener('pagehide',e=>{if(!e.persisted){clearInterval(telemetryT
 const cameraButtons=[...document.querySelectorAll('.dt3-view-select button,#dt-motion,.dt3-zoom button,.dt3-zoom input')];
 cameraButtons.forEach(button=>button.disabled=true);
 try {
- const {createTerminalScene}=await import('/assets/3d/terminal-scene-realistic.js?v=11012');
- scene=createTerminalScene(viewport,id=>select(id));
+ const {createTerminalScene}=await import('/assets/3d/terminal-scene-realistic.js?v=11013');
+ scene=createTerminalScene(viewport,id=>select(id),undefined,{onSensor:chooseSensor});
  syncSceneTheme();
  themeObserver=new MutationObserver(syncSceneTheme);
  themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
